@@ -207,7 +207,7 @@ class Spectrum {
     }
 }
 
-// ---------- màu theo ảnh bìa Spotify ----------
+// ---------- màu theo ảnh bìa / thumbnail ----------
 static class SongColor {
     public static volatile int Argb = Cfg.BarColor.ToArgb();
 
@@ -221,21 +221,24 @@ static class SongColor {
         th.IsBackground = true; th.Start(); // luồng riêng để việc đọc ảnh không làm khựng hoạt ảnh
     }
 
-    // Spotify đang phát -> màu nổi bật của ảnh bìa; còn lại (YouTube...) -> Cfg.BarColor.
+    // Màu nổi bật của ảnh bìa / thumbnail nguồn đang phát (ưu tiên Spotify); không có ảnh -> Cfg.BarColor.
     public static Color Read() {
         var mgr = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+        GlobalSystemMediaTransportControlsSession pick = null;
         foreach (var session in mgr.GetSessions()) {
-            if (session.SourceAppUserModelId.IndexOf("Spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
             if (session.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) continue;
-            var props = Wait(session.TryGetMediaPropertiesAsync());
-            if (props.Thumbnail == null) break;
-            using (var ras = Wait(props.Thumbnail.OpenReadAsync()))
-            using (DataReader reader = new DataReader(ras)) {
-                byte[] bytes = new byte[Wait(reader.LoadAsync((uint)ras.Size))];
-                reader.ReadBytes(bytes);
-                using (MemoryStream st = new MemoryStream(bytes))
-                using (Bitmap img = new Bitmap(st)) return Dominant(img);
-            }
+            if (pick == null || session.SourceAppUserModelId.IndexOf("Spotify", StringComparison.OrdinalIgnoreCase) >= 0) pick = session;
+        }
+        if (pick != null) {
+            var props = Wait(pick.TryGetMediaPropertiesAsync());
+            if (props.Thumbnail != null)
+                using (var ras = Wait(props.Thumbnail.OpenReadAsync()))
+                using (DataReader reader = new DataReader(ras)) {
+                    byte[] bytes = new byte[Wait(reader.LoadAsync((uint)ras.Size))];
+                    reader.ReadBytes(bytes);
+                    using (MemoryStream st = new MemoryStream(bytes))
+                    using (Bitmap img = new Bitmap(st)) return Dominant(img);
+                }
         }
         return Cfg.BarColor;
     }
