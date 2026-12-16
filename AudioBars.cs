@@ -281,7 +281,7 @@ class BarForm : Form {
     float S = Native.GetDpiForSystem() / 96f;
     Loopback lb; Spectrum sp; string devId;
     DateTime retryAt = DateTime.MinValue, lastDevCheck = DateTime.MinValue, lastPlace = DateTime.MinValue, lastTitle = DateTime.MinValue;
-    Font font = new Font("Segoe UI", 9f, FontStyle.Bold);
+    Font font = UiFont(10.5f);
     string title = ""; float textW;
     float t;                    // 0 = thanh đầy đủ, 1 = viên thuốc có tên bài
     int winX, winY;
@@ -295,6 +295,30 @@ class BarForm : Form {
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams {
         get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x08000000 | 0x20 | 0x80000; return cp; } // TOOLWINDOW|NOACTIVATE|TRANSPARENT(click-through)|LAYERED
+    }
+
+    static Font UiFont(float pt) { // font giao diện Windows 11, máy không có thì dùng Segoe UI
+        Font f = new Font("Segoe UI Variable Text", pt);
+        return f.Name == "Segoe UI Variable Text" ? f : new Font("Segoe UI", pt);
+    }
+
+    const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    Bitmap textImg;
+
+    // Vẽ bằng GDI (nét như chữ Windows) trắng trên đen rồi lấy độ sáng làm độ trong suốt, vì GDI không vẽ được lên nền trong.
+    static Bitmap TextImage(string text, Font font, int width, int height) {
+        Bitmap img = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (Graphics g = Graphics.FromImage(img)) {
+            g.Clear(Color.Black);
+            TextRenderer.DrawText(g, text, font, new Rectangle(0, 0, width, height), Color.White, Color.Black,
+                TextFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++) {
+                Color c = img.GetPixel(x, y);
+                img.SetPixel(x, y, Color.FromArgb((c.R + c.G + c.B) / 3, 255, 255, 255));
+            }
+        return img;
     }
 
     float BarsW { get { return (Cfg.Bars * (Cfg.BarW + Cfg.Gap) - Cfg.Gap) * S; } }
@@ -313,18 +337,24 @@ class BarForm : Form {
         bool over = Visible && new Rectangle(winX, winY, (int)width, (int)(BoxH * S)).Contains(Cursor.Position);
         if (over && (DateTime.Now - lastTitle).TotalSeconds > 1) {
             lastTitle = DateTime.Now;
-            title = NowPlaying();
-            using (Graphics g = CreateGraphics()) textW = Math.Min(MaxTextW * S, (float)Math.Ceiling(g.MeasureString(title, font).Width) + 2);
+            string now = NowPlaying();
+            if (now != title || textImg == null) {
+                title = now;
+                int measured = TextRenderer.MeasureText(title, font, Size.Empty, TextFlags).Width;
+                textW = Math.Min((int)(MaxTextW * S), measured);
+                if (textImg != null) textImg.Dispose();
+                textImg = TextImage(title, font, (int)textW, (int)(BoxH * S));
+            }
         }
         t += ((over ? 1f : 0f) - t) * 0.16f; // trượt êm
         if (t < 0.002f) t = 0;
     }
 
-    // Spotify: tiêu đề cửa sổ là "Ca sĩ - Tên bài". YouTube: tiêu đề tab đang mở.
+    // Spotify: tiêu đề cửa sổ là "Ca sĩ - Tên bài", chỉ lấy tên bài. YouTube: tiêu đề tab đang mở.
     static string NowPlaying() {
         foreach (Process p in Process.GetProcessesByName("Spotify")) {
             string s = p.MainWindowTitle; int i = s.IndexOf(" - ");
-            if (i > 0) return s.Substring(i + 3) + " - " + s.Substring(0, i);
+            if (i > 0) return s.Substring(i + 3);
         }
         foreach (Process p in Process.GetProcesses()) {
             string s = p.MainWindowTitle; int i = s.LastIndexOf(" - YouTube");
@@ -407,14 +437,14 @@ class BarForm : Form {
             }
 
         float show = Math.Max(0, (k - 0.7f) / 0.3f); // chữ hiện sau khi cột đã gom
-        if (show <= 0 || textW <= 0) return;
+        if (show <= 0 || textImg == null) return;
         float tx = (MiniTotal + TextGap) * S;
-        g.SetClip(new RectangleF(tx, 0, textW * show, H));
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        using (SolidBrush fg = new SolidBrush(Color.FromArgb((int)(255 * show), Color.White)))
-        using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap)) {
-            sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter;
-            g.DrawString(title, font, fg, new RectangleF(tx, 0, textW, H), sf);
+        g.SetClip(new RectangleF(tx, 0, textW * show, H)); // chữ trượt ra dần
+        g.InterpolationMode = InterpolationMode.NearestNeighbor; // chép đúng từng pixel, không làm nhòe
+        ColorMatrix fade = new ColorMatrix(); fade.Matrix33 = show;
+        using (ImageAttributes attr = new ImageAttributes()) {
+            attr.SetColorMatrix(fade);
+            g.DrawImage(textImg, new Rectangle((int)tx, 0, textImg.Width, textImg.Height), 0, 0, textImg.Width, textImg.Height, GraphicsUnit.Pixel, attr);
         }
     }
 }
