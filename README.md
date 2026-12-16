@@ -8,6 +8,7 @@ Thanh sóng nhạc nhỏ nằm ở góc trái taskbar Windows, đập theo âm t
 
 - 32 cột phân tích tần số thật (WASAPI loopback + FFT), đập theo mọi nguồn âm: YouTube, Spotify, game...
 - Rê chuột vào: 32 cột gom thành 4 cột, tên bài hát trượt ra; rời chuột thì trở lại.
+- Màu cột đổi theo ảnh bìa bài đang phát trên Spotify; nguồn khác dùng màu hồng (`BarColor`).
 - Nền trong suốt, bấm xuyên qua được, không hiện trên thanh taskbar hay Alt+Tab.
 - Tự ẩn khi có video hoặc game toàn màn hình, tự chuyển theo loa / tai nghe đang dùng.
 - Một file `.exe` nhỏ, không cần cài thêm gì (dùng .NET Framework 4 có sẵn trong Windows).
@@ -27,7 +28,7 @@ Thanh sóng nhạc nhỏ nằm ở góc trái taskbar Windows, đập theo âm t
 - **Spotify** (app desktop): tên cửa sổ, khi đang phát.
 - **YouTube**: tiêu đề tab đang mở của trình duyệt.
 
-Không tìm được thì hiện "Không có bài đang phát". App chỉ đọc tên cửa sổ ngay trên máy, không kết nối mạng và không ghi lại âm thanh.
+Không tìm được thì hiện "Không có bài đang phát". App chỉ đọc tên cửa sổ ngay trên máy, không kết nối mạng và không ghi lại âm thanh. Màu theo bài lấy từ ảnh bìa mà Spotify gửi cho Windows.
 
 ## Tự build và tùy chỉnh
 

@@ -7,6 +7,9 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Drawing;
 using System.IO;
+using Windows.Foundation;
+using Windows.Media.Control;
+using Windows.Storage.Streams;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -204,6 +207,72 @@ class Spectrum {
     }
 }
 
+// ---------- màu theo ảnh bìa Spotify ----------
+static class SongColor {
+    public static volatile int Argb = Cfg.BarColor.ToArgb();
+
+    public static void Start() {
+        Thread th = new Thread(delegate () {
+            while (true) {
+                try { Argb = Read().ToArgb(); } catch { Argb = Cfg.BarColor.ToArgb(); }
+                Thread.Sleep(1000);
+            }
+        });
+        th.IsBackground = true; th.Start(); // luồng riêng để việc đọc ảnh không làm khựng hoạt ảnh
+    }
+
+    // Spotify đang phát -> màu nổi bật của ảnh bìa; còn lại (YouTube...) -> Cfg.BarColor.
+    public static Color Read() {
+        var mgr = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+        foreach (var session in mgr.GetSessions()) {
+            if (session.SourceAppUserModelId.IndexOf("Spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (session.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) continue;
+            var props = Wait(session.TryGetMediaPropertiesAsync());
+            if (props.Thumbnail == null) break;
+            using (var ras = Wait(props.Thumbnail.OpenReadAsync()))
+            using (DataReader reader = new DataReader(ras)) {
+                byte[] bytes = new byte[Wait(reader.LoadAsync((uint)ras.Size))];
+                reader.ReadBytes(bytes);
+                using (MemoryStream st = new MemoryStream(bytes))
+                using (Bitmap img = new Bitmap(st)) return Dominant(img);
+            }
+        }
+        return Cfg.BarColor;
+    }
+
+    // Chờ API bất đồng bộ của Windows (trình biên dịch C# 5 không có sẵn AsTask cho winmd).
+    public static T Wait<T>(IAsyncOperation<T> op) {
+        for (int i = 0; op.Status == AsyncStatus.Started; i++) {
+            if (i > 600) throw new TimeoutException(); // ~3 s
+            Thread.Sleep(5);
+        }
+        return op.GetResults();
+    }
+
+    // Chia 12 nhóm sắc độ, lấy nhóm đậm màu nhất rồi làm sáng cho nổi trên taskbar tối.
+    static Color Dominant(Bitmap img) {
+        double[] w = new double[12], r = new double[12], g = new double[12], b = new double[12];
+        using (Bitmap small = new Bitmap(img, 32, 32))
+            for (int y = 0; y < 26; y++) // bỏ dải đáy vì Spotify chèn logo xanh ở đó
+                for (int x = 0; x < 32; x++) {
+                    Color c = small.GetPixel(x, y);
+                    int hi = Math.Max(c.R, Math.Max(c.G, c.B)), lo = Math.Min(c.R, Math.Min(c.G, c.B));
+                    if (hi == 0) continue;
+                    double sat = (hi - lo) / (double)hi, weight = sat * sat * hi / 255.0;
+                    if (weight < 0.05) continue;
+                    int k = (int)(c.GetHue() / 30) % 12;
+                    w[k] += weight; r[k] += c.R * weight; g[k] += c.G * weight; b[k] += c.B * weight;
+                }
+        int best = 0;
+        for (int k = 1; k < 12; k++) if (w[k] > w[best]) best = k;
+        if (w[best] < 3) return Color.FromArgb(230, 230, 230); // bìa đen trắng
+        double rr = r[best] / w[best], gg = g[best] / w[best], bb = b[best] / w[best];
+        double up = 255 / Math.Max(rr, Math.Max(gg, bb));
+        return Color.FromArgb(Light(rr * up), Light(gg * up), Light(bb * up));
+    }
+    static int Light(double v) { return (int)Math.Min(255, v * 0.8 + 255 * 0.2); }
+}
+
 // ---------- cửa sổ overlay ----------
 class BarForm : Form {
     const int MiniW = 3, MiniGap = 2, TextGap = 10, MaxTextW = 560, BoxH = 28;
@@ -298,6 +367,7 @@ class BarForm : Form {
 
     int WinW { get { return (int)Math.Max(BarsW, (MiniTotal + TextGap + MaxTextW) * S) + 2; } }
     Bitmap canvas;
+    float red = Cfg.BarColor.R, green = Cfg.BarColor.G, blue = Cfg.BarColor.B; // màu cột hiện tại, đổi từ từ
 
     // Cửa sổ layered theo từng pixel alpha: chữ mượt, không cần nền.
     void Render() {
@@ -324,7 +394,9 @@ class BarForm : Form {
         float[] group = new float[4];
         for (int i = 0; i < Cfg.Bars; i++) group[i * 4 / Cfg.Bars] = Math.Max(group[i * 4 / Cfg.Bars], sp.Levels[i]);
 
-        using (SolidBrush br = new SolidBrush(Cfg.BarColor))
+        Color want = Color.FromArgb(SongColor.Argb);
+        red += (want.R - red) * 0.05f; green += (want.G - green) * 0.05f; blue += (want.B - blue) * 0.05f;
+        using (SolidBrush br = new SolidBrush(Color.FromArgb((int)Math.Round(red), (int)Math.Round(green), (int)Math.Round(blue))))
             for (int i = 0; i < Cfg.Bars; i++) { // mỗi cột trượt dần về 1 trong 4 cột nhỏ
                 int j = i * 4 / Cfg.Bars;
                 float h0 = Math.Max(min, sp.Levels[i] * max), h1 = Math.Max(3 * S, group[j] * 14 * S);
@@ -351,12 +423,28 @@ static class Program {
     static void Main(string[] args) {
         Native.SetProcessDPIAware();
         if (args.Length > 0 && args[0] == "--selftest") { SelfTest(); return; }
+        if (args.Length > 0 && args[0] == "--color") { // chạy ở luồng MTA như khi app thật đọc màu
+            Thread th = new Thread(ColorTest); th.Start(); th.Join(); return;
+        }
         bool created;
         Mutex m = new Mutex(true, "AudioBarsTaskbar", out created);
         if (!created) return;
         Application.EnableVisualStyles();
+        SongColor.Start();
         Application.Run(new BarForm());
         GC.KeepAlive(m);
+    }
+
+    // Ghi các phiên media và màu lấy được vào color.txt.
+    static void ColorTest() {
+        string outPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "color.txt");
+        try {
+            var mgr = SongColor.Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+            string text = "";
+            foreach (var x in mgr.GetSessions()) text += x.SourceAppUserModelId + " " + x.GetPlaybackInfo().PlaybackStatus + "\r\n";
+            Color c = SongColor.Read();
+            File.WriteAllText(outPath, text + "color=" + c.R + "," + c.G + "," + c.B);
+        } catch (Exception ex) { File.WriteAllText(outPath, "ERROR " + ex); }
     }
 
     // Ghi mức lớn nhất mỗi cột trong 4 giây vào selftest.txt (để kiểm tra không cần nhìn màn hình).
