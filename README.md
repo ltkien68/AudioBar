@@ -9,6 +9,7 @@ Thanh sóng nhạc nhỏ nằm ở góc trái taskbar Windows, đập theo âm t
 - 32 cột phân tích tần số thật (WASAPI loopback + FFT), đập theo mọi nguồn âm: YouTube, Spotify, game...
 - Rê chuột vào: 32 cột gom thành 4 cột, tên bài hát trượt ra; rời chuột thì trở lại.
 - Màu cột đổi theo ảnh bìa (Spotify) hoặc thumbnail (video trên trình duyệt); không có ảnh thì dùng màu hồng (`BarColor`).
+- Khi im lặng, các cột ghép thành một dòng chữ (mặc định `Cihn6805`); có nhạc thì trở lại thành cột.
 - Nền trong suốt, bấm xuyên qua được, không hiện trên thanh taskbar hay Alt+Tab.
 - Tự ẩn khi có video hoặc game toàn màn hình, tự chuyển theo loa / tai nghe đang dùng.
 - Một file `.exe` nhỏ, không cần cài thêm gì (dùng .NET Framework 4 có sẵn trong Windows).
@@ -22,6 +23,14 @@ Thanh sóng nhạc nhỏ nằm ở góc trái taskbar Windows, đập theo âm t
 **Tự chạy khi đăng nhập:** nhấn `Win + R`, gõ `shell:startup`, rồi đặt một shortcut của `AudioBars.exe` vào thư mục vừa mở.
 
 **Thoát / gỡ:** kết thúc `AudioBars.exe` trong Task Manager (hoặc `Stop-Process -Name AudioBars`), xóa shortcut và thư mục.
+
+## Đổi tên hiển thị
+
+1. Trong thư mục chứa `AudioBars.exe`, tạo file `name.txt` (mở Notepad, gõ tên, lưu với mã hóa UTF-8).
+2. Gõ một dòng là tên bạn muốn, có dấu tiếng Việt cũng được.
+3. Thoát app (Task Manager) rồi mở lại.
+
+Xóa file `name.txt` hoặc để trống thì quay về `Cihn6805`. Nên dùng tên ngắn để không đè lên icon trên taskbar.
 
 ## Tên bài hát lấy từ đâu
 

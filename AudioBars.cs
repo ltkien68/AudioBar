@@ -21,6 +21,12 @@ static class Cfg {
     public const int Height = 16;               // px ở 100% DPI (chiều cao tối đa của cột)
     public const int OffsetX = 18;              // cách mép trái taskbar
     public static readonly Color BarColor = Color.FromArgb(255, 115, 150);
+    public static readonly string IdleText = ReadName(); // chữ hiện khi không có âm thanh, đổi bằng file name.txt cạnh .exe
+    static string ReadName() {
+        string path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "name.txt");
+        string name = System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path).Trim() : "";
+        return name.Length > 0 ? name : "Cihn6805";
+    }
     public const double MinHz = 50, MaxHz = 14000;
     public const double FloorDb = -70, RangeDb = 60, TiltDbPerOctave = 3; // độ nhạy
 }
@@ -324,6 +330,24 @@ class BarForm : Form {
         return img;
     }
 
+    // Chữ lúc im lặng: ảnh chữ + các đoạn dọc rộng 1px của nó để các cột "bay" vào.
+    Bitmap idleImg;
+    System.Collections.Generic.List<Rectangle> runs = new System.Collections.Generic.List<Rectangle>();
+    float idle; DateTime lastSound = DateTime.MinValue;
+
+    void BuildIdleText() {
+        using (Font big = new Font(font.FontFamily, 12f, FontStyle.Bold)) {
+            int w = TextRenderer.MeasureText(Cfg.IdleText, big, Size.Empty, TextFlags).Width;
+            idleImg = TextImage(Cfg.IdleText, big, w, (int)(BoxH * S));
+        }
+        for (int x = 0; x < idleImg.Width; x++)
+            for (int y = 0, start = -1; y <= idleImg.Height; y++) {
+                bool on = y < idleImg.Height && idleImg.GetPixel(x, y).A >= 110;
+                if (on && start < 0) start = y;
+                if (!on && start >= 0) { runs.Add(new Rectangle(x, start, 1, y - start)); start = -1; }
+            }
+    }
+
     float BarsW { get { return (Cfg.Bars * (Cfg.BarW + Cfg.Gap) - Cfg.Gap) * S; } }
     float ExpandedW { get { return (MiniTotal + TextGap) * S + textW; } }
 
@@ -429,25 +453,52 @@ class BarForm : Form {
 
         Color want = Color.FromArgb(SongColor.Argb);
         red += (want.R - red) * 0.05f; green += (want.G - green) * 0.05f; blue += (want.B - blue) * 0.05f;
-        using (SolidBrush br = new SolidBrush(Color.FromArgb((int)Math.Round(red), (int)Math.Round(green), (int)Math.Round(blue))))
-            for (int i = 0; i < Cfg.Bars; i++) { // mỗi cột trượt dần về 1 trong 4 cột nhỏ
-                int j = i * 4 / Cfg.Bars;
-                float h0 = Math.Max(min, sp.Levels[i] * max), h1 = Math.Max(3 * S, group[j] * 14 * S);
-                float x = Lerp(i * (Cfg.BarW + Cfg.Gap) * S, j * (MiniW + MiniGap) * S, k);
-                float w = Lerp(Cfg.BarW * S, MiniW * S, k);
-                float h = Lerp(h0, h1, k), y = Lerp(bottom - h0, (H - h1) / 2, k);
-                g.FillRectangle(br, x, y, w, h);
-            }
+        Color color = Color.FromArgb((int)Math.Round(red), (int)Math.Round(green), (int)Math.Round(blue));
+        RectangleF[] bars = new RectangleF[Cfg.Bars];
+        for (int i = 0; i < Cfg.Bars; i++) { // mỗi cột trượt dần về 1 trong 4 cột nhỏ khi hover
+            int j = i * 4 / Cfg.Bars;
+            float h0 = Math.Max(min, sp.Levels[i] * max), h1 = Math.Max(3 * S, group[j] * 14 * S);
+            float x = Lerp(i * (Cfg.BarW + Cfg.Gap) * S, j * (MiniW + MiniGap) * S, k);
+            float w = Lerp(Cfg.BarW * S, MiniW * S, k);
+            float h = Lerp(h0, h1, k), y = Lerp(bottom - h0, (H - h1) / 2, k);
+            bars[i] = new RectangleF(x, y, w, h);
+        }
 
+        // Im lặng hơn 2 s -> ghép thành chữ; có tiếng -> gom lại thành cột.
+        float peak = 0; foreach (float v in sp.Levels) peak = Math.Max(peak, v);
+        if (peak > 0.05f) lastSound = DateTime.Now;
+        bool quiet = (DateTime.Now - lastSound).TotalSeconds > 2;
+        idle += ((quiet ? 1f : 0f) - idle) * (quiet ? 0.07f : 0.18f);
+        float m = idle < 0.002f ? 0 : idle * idle * (3 - 2 * idle) * (1 - k); // hover thì ưu tiên hiện tên bài
+
+        if (m <= 0) {
+            using (SolidBrush br = new SolidBrush(color))
+                foreach (RectangleF bar in bars) g.FillRectangle(br, bar);
+        } else {
+            if (idleImg == null) BuildIdleText();
+            float crisp = Math.Max(0, (m - 0.85f) / 0.15f); // cuối hoạt ảnh đổi sang chữ nét
+            using (SolidBrush br = new SolidBrush(Color.FromArgb((int)(255 * (1 - crisp)), color)))
+                foreach (Rectangle r in runs) {
+                    RectangleF from = bars[r.X * Cfg.Bars / idleImg.Width];
+                    g.FillRectangle(br, Lerp(from.X, r.X, m), Lerp(from.Y, r.Y, m), Lerp(from.Width, 1, m), Lerp(from.Height, r.Height, m));
+                }
+            if (crisp > 0) DrawTinted(g, idleImg, 0, color, crisp);
+        }
         float show = Math.Max(0, (k - 0.7f) / 0.3f); // chữ hiện sau khi cột đã gom
         if (show <= 0 || textImg == null) return;
         float tx = (MiniTotal + TextGap) * S;
         g.SetClip(new RectangleF(tx, 0, textW * show, H)); // chữ trượt ra dần
         g.InterpolationMode = InterpolationMode.NearestNeighbor; // chép đúng từng pixel, không làm nhòe
-        ColorMatrix fade = new ColorMatrix(); fade.Matrix33 = show;
+        DrawTinted(g, textImg, (int)tx, Color.White, show);
+    }
+
+    // Vẽ ảnh chữ trắng, nhuộm màu và làm mờ theo alpha.
+    static void DrawTinted(Graphics g, Bitmap img, int x, Color c, float alpha) {
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        ColorMatrix cm = new ColorMatrix(); cm.Matrix00 = c.R / 255f; cm.Matrix11 = c.G / 255f; cm.Matrix22 = c.B / 255f; cm.Matrix33 = alpha;
         using (ImageAttributes attr = new ImageAttributes()) {
-            attr.SetColorMatrix(fade);
-            g.DrawImage(textImg, new Rectangle((int)tx, 0, textImg.Width, textImg.Height), 0, 0, textImg.Width, textImg.Height, GraphicsUnit.Pixel, attr);
+            attr.SetColorMatrix(cm);
+            g.DrawImage(img, new Rectangle(x, 0, img.Width, img.Height), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, attr);
         }
     }
 }
