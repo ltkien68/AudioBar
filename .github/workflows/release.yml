@@ -1,0 +1,20 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./build.ps1
+      - shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "AudioBar-$env:GITHUB_REF_NAME.zip"
+          Compress-Archive AudioBars.exe, README.md, LICENSE $zip
+          gh release create $env:GITHUB_REF_NAME $zip --title "AudioBar $env:GITHUB_REF_NAME" --notes-file .github/release-notes.md
