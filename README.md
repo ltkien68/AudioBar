@@ -44,7 +44,7 @@ Chỉnh khối `Cfg` ở đầu [AudioBars.cs](AudioBars.cs) rồi build lại (
 | `Bars`, `BarW`, `Gap` | số cột, độ rộng, khoảng cách |
 | `Height` | chiều cao tối đa |
 | `OffsetX` | khoảng cách tới mép trái taskbar |
-| `BarColor` | màu cột và chữ |
+| `BarColor` | màu cột |
 | `FloorDb`, `RangeDb` | độ nhạy |
 
 ## Giới hạn

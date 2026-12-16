@@ -339,7 +339,7 @@ class BarForm : Form {
         float tx = (MiniTotal + TextGap) * S;
         g.SetClip(new RectangleF(tx, 0, textW * show, H));
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        using (SolidBrush fg = new SolidBrush(Color.FromArgb((int)(255 * show), Cfg.BarColor)))
+        using (SolidBrush fg = new SolidBrush(Color.FromArgb((int)(255 * show), Color.White)))
         using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap)) {
             sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter;
             g.DrawString(title, font, fg, new RectangleF(tx, 0, textW, H), sf);
