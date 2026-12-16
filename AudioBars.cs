@@ -281,7 +281,7 @@ class BarForm : Form {
     float S = Native.GetDpiForSystem() / 96f;
     Loopback lb; Spectrum sp; string devId;
     DateTime retryAt = DateTime.MinValue, lastDevCheck = DateTime.MinValue, lastPlace = DateTime.MinValue, lastTitle = DateTime.MinValue;
-    Font font = new Font("Segoe UI Semibold", 9f);
+    Font font = new Font("Segoe UI", 9f, FontStyle.Bold);
     string title = ""; float textW;
     float t;                    // 0 = thanh đầy đủ, 1 = viên thuốc có tên bài
     int winX, winY;
